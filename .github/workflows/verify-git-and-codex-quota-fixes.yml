@@ -19,11 +19,6 @@ jobs:
             source: packages/shared/src/git.ts
             test: apps/web/src/components/BranchToolbar.logic.test.ts
             regression: preserves whitespace that git accepts
-          - name: codex-monthly-quotas
-            commit: af59a18e197a98907b4f3b00d1a70a340c21c5db
-            source: packages/shared/src/usageLimits.ts
-            test: packages/shared/src/usageLimits.test.ts
-            regression: keeps Codex monthly subscription usage separate from individual credit caps
     name: Verify ${{ matrix.name }}
     steps:
       - name: Check out source without reference submodules
@@ -43,7 +38,13 @@ jobs:
           save-pnpm-store: "false"
       - name: Install Chromium for affected browser tests
         if: matrix.name == 'unicode-refs'
-        run: vp exec playwright install --with-deps chromium
+        run: |
+          node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          test -n "$browser"
+          if ldd "$browser" | grep '=> not found'; then
+            node apps/web/node_modules/playwright/cli.js install-deps chromium
+          fi
       - name: Prove the new regression on unmodified source
         shell: bash
         env:

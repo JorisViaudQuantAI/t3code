@@ -1,0 +1,49 @@
+name: Verify OpenCode Go pricing fix
+on:
+  push:
+    branches: [chore/verify-opencode-go-context-pricing]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'JorisViaudQuantAI/t3code'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 78456210dcd1e3ff13786860ef50d4e8de95096d
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - name: Setup project toolchain
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+      - name: Prove the regression against the original module
+        shell: bash
+        run: |
+          set -euo pipefail
+          module=apps/server/src/usage/usagePricing.ts
+          cp "$module" "$RUNNER_TEMP/usagePricing.corrected.ts"
+          trap 'cp "$RUNNER_TEMP/usagePricing.corrected.ts" "$module"' EXIT
+          git show eb37934065f57f356ab66fcd4a018f24b2d9f4b7:"$module" > "$module"
+          set +e
+          vp test run apps/server/src/usage/usagePricing.test.ts > "$RUNNER_TEMP/before.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/before.txt"
+          test "$status" -eq 1
+          grep -F "uses OpenCode Go's published context ranges for estimated usage costs" "$RUNNER_TEMP/before.txt"
+          grep -E '1 failed' "$RUNNER_TEMP/before.txt"
+      - name: Verify the fixed module
+        run: vp test run apps/server/src/usage/usagePricing.test.ts
+      - name: Verify formatting, lint, types and affected tests
+        run: vp run check:changed eb37934065f57f356ab66fcd4a018f24b2d9f4b7
+      - name: Check patch whitespace
+        run: git diff --check eb37934065f57f356ab66fcd4a018f24b2d9f4b7 HEAD

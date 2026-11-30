@@ -30,7 +30,7 @@ jobs:
           git init
           git remote add origin https://github.com/JorisViaudQuantAI/t3code.git
           git sparse-checkout set --no-cone '/*' '!/.repos/' '!/apps/mobile/modules/t3-terminal/Vendor/**/*.a'
-          git fetch --no-tags --no-recurse-submodules --filter=blob:none --depth=2 origin "$CANDIDATE"
+          git fetch --no-tags --no-recurse-submodules --filter=blob:none --depth=4 origin "$CANDIDATE"
           git checkout --detach FETCH_HEAD
       - name: Setup project toolchain
         uses: ./.github/actions/setup-ci-deps

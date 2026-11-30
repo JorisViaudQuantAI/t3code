@@ -14,11 +14,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: unicode-refs
-            commit: 5e29f82ca5daf82a4c6d911eb73f9a13a1922f10
-            source: packages/shared/src/git.ts
-            test: apps/web/src/components/BranchToolbar.logic.test.ts
-            regression: preserves whitespace that git accepts
+          - name: codex-monthly-quotas
+            commit: 8e42bb57f37bd377978d2c27bc076acae0ad25e4
+            source: packages/shared/src/usageLimits.ts
+            test: packages/shared/src/usageLimits.test.ts
+            regression: keeps Codex monthly subscription usage separate from individual credit caps
     name: Verify ${{ matrix.name }}
     steps:
       - name: Check out source without reference submodules

@@ -11,16 +11,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: 78456210dcd1e3ff13786860ef50d4e8de95096d
-          fetch-depth: 2
-          persist-credentials: false
-          sparse-checkout: |
-            /*
-            !/.repos/
-            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+      - name: Check out only the source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init
+          git remote add origin https://github.com/JorisViaudQuantAI/t3code.git
+          git sparse-checkout set --no-cone '/*' '!/.repos/' '!/apps/mobile/modules/t3-terminal/Vendor/**/*.a'
+          git fetch --no-tags --no-recurse-submodules --filter=blob:none --depth=2 origin 78456210dcd1e3ff13786860ef50d4e8de95096d
+          git checkout --detach FETCH_HEAD
       - name: Setup project toolchain
         uses: ./.github/actions/setup-ci-deps
         with:

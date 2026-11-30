@@ -1,0 +1,92 @@
+name: Verify targeted Git and Codex quota fixes
+on:
+  push:
+    branches: [chore/verify-git-and-codex-quota-fixes]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'JorisViaudQuantAI/t3code'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: unicode-refs
+            commit: 5e29f82ca5daf82a4c6d911eb73f9a13a1922f10
+            source: packages/shared/src/git.ts
+            test: apps/web/src/components/BranchToolbar.logic.test.ts
+            regression: preserves whitespace that git accepts
+          - name: codex-monthly-quotas
+            commit: af59a18e197a98907b4f3b00d1a70a340c21c5db
+            source: packages/shared/src/usageLimits.ts
+            test: packages/shared/src/usageLimits.test.ts
+            regression: keeps Codex monthly subscription usage separate from individual credit caps
+    name: Verify ${{ matrix.name }}
+    steps:
+      - name: Check out source without reference submodules
+        shell: bash
+        env:
+          CANDIDATE: ${{ matrix.commit }}
+        run: |
+          set -euo pipefail
+          git init
+          git remote add origin https://github.com/JorisViaudQuantAI/t3code.git
+          git sparse-checkout set --no-cone '/*' '!/.repos/' '!/apps/mobile/modules/t3-terminal/Vendor/**/*.a'
+          git fetch --no-tags --no-recurse-submodules --filter=blob:none --depth=2 origin "$CANDIDATE"
+          git checkout --detach FETCH_HEAD
+      - name: Setup project toolchain
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+      - name: Install Chromium for affected browser tests
+        if: matrix.name == 'unicode-refs'
+        run: vp exec playwright install --with-deps chromium
+      - name: Prove the new regression on unmodified source
+        shell: bash
+        env:
+          SOURCE: ${{ matrix.source }}
+          TEST_FILE: ${{ matrix.test }}
+          REGRESSION: ${{ matrix.regression }}
+        run: |
+          set -euo pipefail
+          cp "$SOURCE" "$RUNNER_TEMP/corrected.ts"
+          trap 'cp "$RUNNER_TEMP/corrected.ts" "$SOURCE"' EXIT
+          git show 399e8087a02162d9c8436af704683dc1476abfb1:"$SOURCE" > "$SOURCE"
+          set +e
+          vp test run "$TEST_FILE" -t "$REGRESSION" > "$RUNNER_TEMP/before.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/before.txt"
+          test "$status" -eq 1
+          grep -F "$REGRESSION" "$RUNNER_TEMP/before.txt"
+          grep -E '1 failed' "$RUNNER_TEMP/before.txt"
+      - name: Verify fixed module and existing regression tests
+        shell: bash
+        env:
+          TEST_FILE: ${{ matrix.test }}
+        run: vp test run "$TEST_FILE"
+      - name: Compare branch sanitization to Git
+        if: matrix.name == 'unicode-refs'
+        shell: bash
+        run: |
+          cd packages/shared
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { execFileSync } from "node:child_process";
+          import { sanitizeNewRefName } from "./src/git.ts";
+          for (const ref of ["\u00a0topic", "topic\u3000", "\u00a0topic\u3000", "\u3000"]) {
+            const accepted = execFileSync("git", ["check-ref-format", "--branch", ref], {
+              encoding: "utf8",
+            }).replace(/\r?\n$/, "");
+            assert.equal(accepted, ref);
+            assert.equal(sanitizeNewRefName(ref), accepted);
+            console.log(JSON.stringify({ git: accepted, sanitized: sanitizeNewRefName(ref) }));
+          }
+          JS
+      - name: Run changed-file verification
+        run: vp run check:changed 399e8087a02162d9c8436af704683dc1476abfb1
+      - name: Verify clean patch
+        run: git diff --check 399e8087a02162d9c8436af704683dc1476abfb1 HEAD

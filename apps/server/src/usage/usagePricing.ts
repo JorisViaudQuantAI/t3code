@@ -134,6 +134,39 @@ function readSpeedRates(entry: LiteLlmEntry, standard: TokenRates, suffix = ""):
 const CONTEXT_TIER_INPUT_KEY =
   /^input_cost_per_token_above_(\d{1,7})k_tokens(?:_priority|_ultrafast)?$/;
 
+// OpenCode Go publishes its context prices as contiguous ranges in tiered_pricing.
+function readListedContextTiers(entry: LiteLlmEntry, base: TokenRates): ContextTier[] {
+  const listed = entry["tiered_pricing"];
+  if (!Array.isArray(listed)) return [];
+
+  const tiers: ContextTier[] = [];
+  let start = 0;
+  for (const raw of listed) {
+    if (typeof raw !== "object" || raw === null) return [];
+    const row = raw as LiteLlmEntry;
+    const range = row["range"];
+    if (
+      !Array.isArray(range) ||
+      range.length !== 2 ||
+      range[0] !== start ||
+      typeof range[1] !== "number" ||
+      !Number.isSafeInteger(range[1]) ||
+      range[1] <= start
+    ) {
+      return [];
+    }
+    const standard = readTokenRates(row, "");
+    if (standard === null) return [];
+    if (start === 0) {
+      if (!sameTokenRates(base, standard)) return [];
+    } else {
+      tiers.push({ thresholdTokens: start, rate: readSpeedRates(row, standard) });
+    }
+    start = range[1];
+  }
+  return tiers.reverse();
+}
+
 // Fields a tier omits fall back to base rates, so a priority-only tier still prices standard requests at base.
 function readContextTiers(entry: LiteLlmEntry, base: TokenRates): ContextTier[] {
   const thresholds = new Set<string>();
@@ -141,6 +174,7 @@ function readContextTiers(entry: LiteLlmEntry, base: TokenRates): ContextTier[] 
     const match = CONTEXT_TIER_INPUT_KEY.exec(key);
     if (match !== null) thresholds.add(match[1]!);
   }
+  if (thresholds.size === 0) return readListedContextTiers(entry, base);
   return [...thresholds]
     .map((threshold) => {
       const suffix = `_above_${threshold}k_tokens`;

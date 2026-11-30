@@ -311,6 +311,73 @@ describe("usage pricing", () => {
     );
   });
 
+  it("uses OpenCode Go's published context ranges for estimated usage costs", () => {
+    const base = {
+      input_cost_per_token: 1e-7,
+      output_cost_per_token: 5e-7,
+      cache_read_input_token_cost: 1e-8,
+      cache_creation_input_token_cost: 1.25e-7,
+    };
+    const table = parseRateTable({
+      "opencode_go/claude-haiku-5-5": {
+        ...base,
+        tiered_pricing: [
+          { range: [0, 100_000], ...base },
+          {
+            range: [100_000, 1_000_000],
+            input_cost_per_token: 5e-7,
+            output_cost_per_token: 2.5e-6,
+            cache_read_input_token_cost: 5e-8,
+            cache_creation_input_token_cost: 6.25e-7,
+          },
+        ],
+      },
+    });
+    const request = (prompt: number) => ({
+      model: "claude-haiku-5-5",
+      rateModel: "opencode_go/claude-haiku-5-5",
+      speed: "standard" as const,
+      reportedCostUsd: null,
+      totals: {
+        uncachedInputTokens: prompt - 20_000,
+        cachedInputTokens: 10_000,
+        cacheCreationTokens: 10_000,
+        outputTokens: 1_000,
+        reasoningTokens: 0,
+      },
+    });
+
+    expect(priceUsage(table, request(100_000)).costUsd).toBeCloseTo(0.00985, 12);
+    expect(priceUsage(table, request(100_001)).costUsd).toBeCloseTo(0.0492505, 12);
+    expect(cacheSavingsUsd(table, request(100_001))).toBeCloseTo(0.0045, 12);
+  });
+
+  it("preserves flat context rates and rejects incomplete range lists", () => {
+    const base = rate(2e-6, 5e-7);
+    const higher = rate(4e-6, 1e-6);
+    const ranges = [
+      { range: [0, 200_000], ...base },
+      { range: [200_000, 500_000], ...higher },
+    ];
+    const table = parseRateTable({
+      "opencode_go/gapped-model": {
+        ...base,
+        tiered_pricing: [ranges[0], { ...ranges[1], range: [200_001, 500_000] }],
+      },
+      "opencode_go/flat-model": {
+        ...base,
+        tiered_pricing: ranges,
+        input_cost_per_token_above_200k_tokens: 3e-6,
+        output_cost_per_token_above_200k_tokens: 15e-6,
+      },
+    });
+
+    expect(lookupRate(table, "opencode_go/gapped-model")?.contextTiers).toEqual([]);
+    expect(lookupRate(table, "opencode_go/flat-model")?.contextTiers[0]?.rate.inputCostPerToken).toBe(
+      3e-6,
+    );
+  });
+
   it("keeps the canonical Fable rate separate from DeepInfra in either order", () => {
     const canonical = ["claude-fable-5", rate(1e-5, 1e-6)] as const;
     const deepInfra = ["deepinfra/anthropic/claude-fable-5", rate(1e-5)] as const;

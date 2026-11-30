@@ -373,9 +373,8 @@ describe("usage pricing", () => {
     });
 
     expect(lookupRate(table, "opencode_go/gapped-model")?.contextTiers).toEqual([]);
-    expect(lookupRate(table, "opencode_go/flat-model")?.contextTiers[0]?.rate.inputCostPerToken).toBe(
-      3e-6,
-    );
+    const flatTier = lookupRate(table, "opencode_go/flat-model")?.contextTiers[0];
+    expect(flatTier?.rate.inputCostPerToken).toBe(3e-6);
   });
 
   it("keeps the canonical Fable rate separate from DeepInfra in either order", () => {
